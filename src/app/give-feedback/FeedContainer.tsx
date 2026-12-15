@@ -226,7 +226,9 @@ export default function FeedContainer({
 
     // Provide a human-readable error based on typical browser NotSupported/NotAllowed errors
     const errStr = (error as Error)?.message || String(error);
-    if (errStr.includes("NotSupportedError") || errStr.includes("no supported sources")) {
+    if (error === 100 || error === 101 || error === 150) {
+      setPlayerError("הסרטון אינו זמין להטמעה ביוטיוב (הוסר, פרטי או שהטמעתו נחסמה). ניתן לעבור לשיר הבא.");
+    } else if (errStr.includes("NotSupportedError") || errStr.includes("no supported sources")) {
       setPlayerError("לא ניתן לנגן קובץ זה - ייתכן שהפורמט אינו נתמך או שהקובץ פגום.");
     } else {
       setPlayerError("שגיאה בטעינת הנגן. אנא נסו לרענן או לעבור לשיר הבא.");

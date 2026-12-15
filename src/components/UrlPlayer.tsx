@@ -36,13 +36,18 @@ interface UrlPlayerProps {
   playSource?: string;
 }
 
+// Track YT.Player instances per iframe DOM node so React StrictMode re-mounts
+// never call `new YT.Player(iframe)` twice on the same iframe element.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const ytPlayerRegistry = new WeakMap<HTMLIFrameElement, { player: any; isReady: boolean }>();
+
 export const getEmbedUrl = (url: string, origin?: string) => {
   if (!url) return null;
 
   // YouTube
   const videoId = getYouTubeVideoId(url);
   if (videoId) {
-    let embedUrl = `https://www.youtube.com/embed/${videoId}?enablejsapi=1`;
+    let embedUrl = `https://www.youtube.com/embed/${videoId}?enablejsapi=1&playsinline=1`;
     if (origin) {
       embedUrl += `&origin=${encodeURIComponent(origin)}`;
     }
@@ -63,6 +68,7 @@ export interface UrlPlayerHandle {
   getDuration: () => Promise<number>;
   play: () => void;
   pause: () => void;
+  loadAndPlay: (newUrl: string, newSongId?: string) => void;
 }
 
 const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, onPlay, onPause, onReady, onError, onEnded, isHidden = false, feedbackId = null, playSource = "other" }, ref) => {
@@ -98,6 +104,10 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
   const currentTimeRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(false);
   const ytPendingPlayRef = useRef<boolean>(false);
+  const isYtReadyRef = useRef<boolean>(false);
+  const loadedVideoIdRef = useRef<string | null>(getYouTubeVideoId(url));
+  const pendingVideoIdRef = useRef<string | null>(null);
+  const loadedAudioUrlRef = useRef<string>(url);
 
   const latestUrlRef = useRef(url);
   const playSourceRef = useRef(playSource);
@@ -177,6 +187,35 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
     songIdRef.current = songId;
   }, [songId, handlePlayStop]);
 
+  const playAudioElement = useCallback((audio: HTMLAudioElement) => {
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      playPromise.catch((e) => {
+        const errStr = (e as Error)?.message || String(e);
+        const errName = (e as Error)?.name;
+        const isAbortError =
+          errName === "AbortError" ||
+          errStr.includes("interrupted by") ||
+          errStr.includes("interrupted");
+
+        if (isAbortError) {
+          return;
+        }
+
+        logAction({
+          message: "Audio play promise rejected",
+          data: {
+            error: errStr,
+            url: latestUrlRef.current,
+            playSource: playSourceRef.current
+          },
+          source: "UrlPlayer.tsx:play"
+        });
+        if (onErrorRef.current) guard(onErrorRef.current)(e);
+      });
+    }
+  }, []);
+
   useImperativeHandle(ref, () => ({
     getPlaybackTime: async () => {
       if (isYouTube && playerRef.current) {
@@ -201,7 +240,7 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
     play: () => {
       try {
         if (isYouTube) {
-          if (playerRef.current?.playVideo) {
+          if (isYtReadyRef.current && playerRef.current?.playVideo) {
             // YT.Player is ready — play immediately
             playerRef.current.playVideo();
           } else {
@@ -209,32 +248,7 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
             ytPendingPlayRef.current = true;
           }
         } else if (isAudio && audioRef.current) {
-          const playPromise = audioRef.current.play();
-          if (playPromise !== undefined) {
-            playPromise.catch((e) => {
-              const errStr = (e as Error)?.message || String(e);
-              const errName = (e as Error)?.name;
-              const isAbortError =
-                errName === "AbortError" ||
-                errStr.includes("interrupted by") ||
-                errStr.includes("interrupted");
-
-              if (isAbortError) {
-                return;
-              }
-
-              logAction({
-                message: "Audio play promise rejected",
-                data: {
-                  error: errStr,
-                  url: latestUrlRef.current,
-                  playSource: playSourceRef.current
-                },
-                source: "UrlPlayer.tsx:play"
-              });
-              if (onErrorRef.current) guard(onErrorRef.current)(e);
-            });
-          }
+          playAudioElement(audioRef.current);
         }
       } catch (e) {
         logAction({
@@ -247,8 +261,50 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
         });
       }
     },
+    loadAndPlay: (newUrl: string, newSongId?: string) => {
+      try {
+        if (songIdRef.current !== newSongId || latestUrlRef.current !== newUrl) {
+          handlePlayStop();
+        }
+        songIdRef.current = newSongId;
+        latestUrlRef.current = newUrl;
+
+        if (isYouTube) {
+          const targetVid = getYouTubeVideoId(newUrl);
+          if (isYtReadyRef.current && playerRef.current) {
+            if (targetVid && loadedVideoIdRef.current === targetVid && typeof playerRef.current.playVideo === 'function') {
+              playerRef.current.playVideo();
+            } else if (targetVid && typeof playerRef.current.loadVideoById === 'function') {
+              loadedVideoIdRef.current = targetVid;
+              playerRef.current.loadVideoById(targetVid);
+            }
+          } else {
+            ytPendingPlayRef.current = true;
+            pendingVideoIdRef.current = targetVid;
+          }
+        } else if (isAudio && audioRef.current) {
+          if (loadedAudioUrlRef.current !== newUrl) {
+            audioRef.current.src = newUrl;
+            loadedAudioUrlRef.current = newUrl;
+          }
+          playAudioElement(audioRef.current);
+        }
+      } catch (e) {
+        logAction({
+          message: "Load and play error",
+          data: {
+            error: e instanceof Error ? e.message : String(e),
+            url: newUrl,
+            playSource: playSourceRef.current
+          },
+          source: "UrlPlayer.tsx:loadAndPlay"
+        });
+      }
+    },
     pause: () => {
       try {
+        ytPendingPlayRef.current = false;
+        pendingVideoIdRef.current = null;
         if (isYouTube && playerRef.current?.pauseVideo) {
           playerRef.current.pauseVideo();
         } else if (isAudio && audioRef.current) {
@@ -290,7 +346,13 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
   useEffect(() => {
     if (!mounted || !embedUrl) return;
 
+    let cancelled = false;
     isUnmountingRef.current = false;
+    isYtReadyRef.current = false;
+    ytPendingPlayRef.current = false;
+    pendingVideoIdRef.current = null;
+    loadedVideoIdRef.current = getYouTubeVideoId(url);
+    loadedAudioUrlRef.current = url;
 
     if (isAudio && audioRef.current) {
       // Audio tags are immediately ready to receive play() commands
@@ -302,7 +364,7 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
     if (isYouTube && iframeRef.current) {
 
       const initYT = () => {
-        if (isUnmountingRef.current) return;
+        if (cancelled || isUnmountingRef.current) return;
 
         if (!window.YT || !window.YT.Player) {
           // If YT is loading but not ready, check again shortly
@@ -320,9 +382,26 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
             return;
           }
 
+          const existingEntry = ytPlayerRegistry.get(iframe);
+          if (existingEntry) {
+            playerRef.current = existingEntry.player;
+            if (existingEntry.isReady) {
+              isYtReadyRef.current = true;
+              guard(onReadyRef.current)();
+            }
+            return;
+          }
+
+          if (iframe.src !== embedUrl) {
+            iframe.src = embedUrl;
+          }
+
+          const registryEntry: { player: unknown; isReady: boolean } = { player: null, isReady: false };
+
           playerRef.current = new window.YT.Player(iframe, {
             playerVars: {
               origin: origin,
+              playsinline: 1,
             },
             events: {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -342,23 +421,42 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
                 }
               },
               onReady: () => {
+                registryEntry.isReady = true;
+                isYtReadyRef.current = true;
                 guard(onReadyRef.current)();
+
+                // If play() was called before the YT player was ready, execute it now
+                if (ytPendingPlayRef.current) {
+                  ytPendingPlayRef.current = false;
+                  const pendingVid = pendingVideoIdRef.current;
+                  pendingVideoIdRef.current = null;
+                  try {
+                    if (pendingVid && pendingVid !== loadedVideoIdRef.current) {
+                      loadedVideoIdRef.current = pendingVid;
+                      playerRef.current?.loadVideoById(pendingVid);
+                    } else {
+                      playerRef.current?.playVideo();
+                    }
+                  } catch { /* ignore */ }
+                  return;
+                }
 
                 // If URL was switched while the SDK was initializing, cue the new one now
                 const currentVidId = getYouTubeVideoId(latestUrlRef.current);
                 const initialVidId = getYouTubeVideoId(ytIframeSrc || "");
                 if (currentVidId && initialVidId && currentVidId !== initialVidId) {
+                  loadedVideoIdRef.current = currentVidId;
                   try { playerRef.current?.cueVideoById(currentVidId); } catch { /* ignore */ }
-                }
-
-                // If play() was called before the YT player was ready, execute it now
-                if (ytPendingPlayRef.current) {
-                  ytPendingPlayRef.current = false;
-                  try { playerRef.current?.playVideo(); } catch { /* ignore */ }
                 }
               },
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               onError: (event: any) => {
+                // Even if the initial video is unavailable/blocked (e.g. error 150),
+                // the YT player instance itself can still load other videos via loadVideoById.
+                if (typeof playerRef.current?.loadVideoById === "function") {
+                  registryEntry.isReady = true;
+                  isYtReadyRef.current = true;
+                }
                 logAction({
                   message: "YouTube Player Error Event",
                   data: {
@@ -374,6 +472,8 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
               }
             },
           });
+          registryEntry.player = playerRef.current;
+          ytPlayerRegistry.set(iframe, registryEntry);
         } catch (e) {
           guard(onErrorRef.current)(e);
           logAction({
@@ -407,7 +507,7 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
         const previousCallback = window.onYouTubeIframeAPIReady;
         window.onYouTubeIframeAPIReady = () => {
           if (previousCallback) previousCallback();
-          if (!isUnmountingRef.current) initYT();
+          if (!cancelled && !isUnmountingRef.current) initYT();
         };
       } else {
         initYT();
@@ -420,8 +520,12 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
       // Calling destroy() on a player whose iframe is already gone corrupts
       // window.YT's internal player registry, causing onReady to never fire
       // the next time a player is created on the same page.
+      cancelled = true;
       if (ytInitTimerId !== null) clearTimeout(ytInitTimerId);
       isUnmountingRef.current = true;
+      isYtReadyRef.current = false;
+      ytPendingPlayRef.current = false;
+      pendingVideoIdRef.current = null;
       handlePlayStop(); // Record final session before unmount
       const player = playerRef.current;
       if (player) {
@@ -513,7 +617,6 @@ const UrlPlayer = forwardRef<UrlPlayerHandle, UrlPlayerProps>(({ url, songId, on
           allow="autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           referrerPolicy="strict-origin-when-cross-origin"
           allowFullScreen
-          src={ytIframeSrc || undefined}
           title="Media Player"
           id={`player-iframe-${uniqueId}`}
           className={styles.iframe}
