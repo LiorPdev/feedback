@@ -385,6 +385,7 @@ export function ReportsClient() {
                                     <SortHeader label="פידבק אחרון" sortKey="lastFeedbackAt" sortConfig={sortConfig} onSort={handleSort} />
                                     <SortHeader label="#פידבקים" sortKey="feedbackCount" sortConfig={sortConfig} onSort={handleSort} align="center" />
                                     <th style={{ width: '60px', textAlign: 'center' }}>פרסום</th>
+                                    <SortHeader label="פעיל" sortKey="isActive" sortConfig={sortConfig} onSort={handleSort} align="center" />
                                     <th style={{ width: '80px', textAlign: 'center' }}>תן פידבק</th>
                                 </tr>
                             ) : reportType === 'feedbacks' ? (
@@ -550,6 +551,11 @@ export function ReportsClient() {
                                             <td style={{ textAlign: 'center' }}>
                                                 {isSongPromoted(item.priority, item.promotedUntil) ? (
                                                     <Check size={18} color="var(--brand-primary)" />
+                                                ) : null}
+                                            </td>
+                                            <td style={{ textAlign: 'center' }}>
+                                                {!item.isActive ? (
+                                                    <X size={18} color="#ef4444" />
                                                 ) : null}
                                             </td>
                                             <td style={{ textAlign: 'center' }}>

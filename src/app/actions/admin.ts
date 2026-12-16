@@ -41,6 +41,7 @@ export async function getAdminSongsReport() {
             creatorTokens: users.tokens,
             priority: songs.priority,
             promotedUntil: songs.promotedUntil,
+            isActive: songs.isActive,
             lastFeedbackAt: feedbackStatsSubquery.lastFeedbackAt,
             feedbackCount: sql<number>`COALESCE(${feedbackStatsSubquery.feedbackCount}, 0)`.as('feedbackCount')
         })
