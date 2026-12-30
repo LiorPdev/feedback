@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { getAdminSongsReport, getAdminFeedbacksReport, getAdminUsersReport, getAdminLogsReport, getAdminTopRatedReport, deleteAdminFeedbacks, deleteAdminSongs, deleteAdminLogs, getAdminWakeUpReport, getSongFeedbacks, generateAIFeedback, getAdminUnreadFeedbacksReport, sendUnreadReminderAction, resetSongDecay, updateAdminSongTitle } from '@/app/actions/admin';
-import { ArrowUpDown, ArrowUp, ArrowDown, Trash2, Heart, Copy, Meh, Check, RefreshCw, Sparkles, Code, Mail, Edit2, X } from 'lucide-react';
+import { getAdminSongsReport, getAdminFeedbacksReport, getAdminUsersReport, getAdminLogsReport, getAdminTopRatedReport, deleteAdminFeedbacks, deleteAdminSongs, deleteAdminLogs, getAdminWakeUpReport, getSongFeedbacks, getAdminUnreadFeedbacksReport, sendUnreadReminderAction, resetSongDecay, updateAdminSongTitle } from '@/app/actions/admin';
+import { ArrowUpDown, ArrowUp, ArrowDown, Trash2, Heart, Copy, Meh, Check, RefreshCw, Code, Mail, Edit2, X } from 'lucide-react';
 import { isSongPromoted } from '@/lib/utils';
 import { AI_SUMMARIZE_PROMPT } from '@/lib/ai-constants';
 import styles from './reports.module.css';
@@ -59,8 +59,6 @@ export function ReportsClient() {
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [expandedFeedbacks, setExpandedFeedbacks] = useState<{ songId: string, feedbacks: any[] } | null>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
     const [fetchingFeedbacks, setFetchingFeedbacks] = useState(false);
-    const [aiFeedback, setAiFeedback] = useState<string | null>(null);
-    const [generatingAI, setGeneratingAI] = useState(false);
     const [copyingPrompt, setCopyingPrompt] = useState(false);
     const [editingSongId, setEditingSongId] = useState<string | null>(null);
     const [editTitle, setEditTitle] = useState<string>('');
@@ -272,29 +270,15 @@ export function ReportsClient() {
     const handleFetchFeedbacks = async (songId: string) => {
         if (expandedFeedbacks?.songId === songId) {
             setExpandedFeedbacks(null);
-            setAiFeedback(null);
             return;
         }
 
         setFetchingFeedbacks(true);
-        setAiFeedback(null);
         const result = await getSongFeedbacks(songId);
         if (result.success && result.data) {
             setExpandedFeedbacks({ songId, feedbacks: result.data });
         }
         setFetchingFeedbacks(false);
-    };
-
-    const handleGenerateAI = async () => {
-        if (!expandedFeedbacks) return;
-        setGeneratingAI(true);
-        const result = await generateAIFeedback(expandedFeedbacks.songId);
-        if (result.success && result.data) {
-            setAiFeedback(result.data);
-        } else {
-            alert("נכשלה יצירת פידבק AI");
-        }
-        setGeneratingAI(false);
     };
 
     const handleSendReminder = async (item: UnreadFeedbackRow) => {
@@ -804,20 +788,11 @@ export function ReportsClient() {
             </div>
 
             {expandedFeedbacks && (
-                <div className={styles.modalOverlay} onClick={() => { setExpandedFeedbacks(null); setAiFeedback(null); }}>
+                <div className={styles.modalOverlay} onClick={() => setExpandedFeedbacks(null)}>
                     <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
                         <div className={styles.modalHeader}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                 <h3>פידבקים לשיר</h3>
-                                <button
-                                    className={styles.aiBtn}
-                                    onClick={handleGenerateAI}
-                                    disabled={generatingAI || expandedFeedbacks.feedbacks.length === 0}
-                                    title="צור סיכום פידבק באמצעות AI"
-                                >
-                                    {generatingAI ? <RefreshCw className={styles.spinning} size={16} /> : <Sparkles size={16} />}
-                                    <span>הפעל AI</span>
-                                </button>
                                 <button
                                     className={`${styles.aiBtn} ${styles.promptBtn}`}
                                     onClick={handleCopyPrompt}
@@ -828,28 +803,9 @@ export function ReportsClient() {
                                     <span>פרומפט</span>
                                 </button>
                             </div>
-                            <button className={styles.closeBtn} onClick={() => { setExpandedFeedbacks(null); setAiFeedback(null); }}>&times;</button>
+                            <button className={styles.closeBtn} onClick={() => setExpandedFeedbacks(null)}>&times;</button>
                         </div>
                         <div className={styles.modalBody}>
-                            {aiFeedback && (
-                                <div className={styles.aiFeedbackBox}>
-                                    <div className={styles.aiFeedbackHeader}>
-                                        <Sparkles size={14} />
-                                        <span>פידבק מוצע (AI):</span>
-                                        <button
-                                            className={styles.copySmallBtn}
-                                            onClick={() => {
-                                                navigator.clipboard.writeText(aiFeedback);
-                                                alert("הפידבק הועתק!");
-                                            }}
-                                            title="העתק פידבק AI"
-                                        >
-                                            <Copy size={14} />
-                                        </button>
-                                    </div>
-                                    <div className={styles.aiFeedbackText}>{aiFeedback}</div>
-                                </div>
-                            )}
                             {expandedFeedbacks.feedbacks.length === 0 ? (
                                 <div className={styles.noData}>אין פידבקים לשיר זה</div>
                             ) : (

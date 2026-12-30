@@ -15,7 +15,6 @@
     "@aws-sdk/s3-request-presigner": "^3.1014.0",
     "@clerk/localizations": "^4.2.2",
     "@clerk/nextjs": "^6.12.1",
-    "@google/generative-ai": "^0.24.1",
     "drizzle-orm": "^0.45.1",
     "framer-motion": "^12.38.0",
     "html-to-image": "^1.11.13",

@@ -6,7 +6,6 @@ import { desc, eq, aliasedTable, sql, and, gt, inArray } from 'drizzle-orm';
 import { users, songs, feedbacks, logs, listenEvents } from '@/lib/schema';
 import { ADMIN_EMAIL, TOP_RATED_DECAY_FACTOR, TOP_RATED_MIN_RATINGS_THRESHOLD, LISTEN_TIME_WEIGHT, TOP_RATED_MIN_FEEDBACKS } from '@/lib/constants';
 import { logAction } from './logs';
-import { summarizeFeedbacks } from '@/lib/ai-service';
 import { sendUnreadFeedbackReminder } from '@/lib/mail';
 
 async function getAdminUser() {
@@ -424,30 +423,6 @@ export async function getSongFeedbacks(songId: string) {
         return { success: true, data: result };
     } catch {
         return { success: false, error: "Failed to fetch feedbacks" };
-    }
-}
-
-export async function generateAIFeedback(songId: string) {
-    const admin = await getAdminUser();
-    if (!admin) return { success: false, error: "Unauthorized" };
-
-    const db = await getDb();
-    try {
-        const songFeedbacks = await db.select({
-            comment: feedbacks.comment,
-            overall: feedbacks.overall,
-        })
-            .from(feedbacks)
-            .where(eq(feedbacks.songId, songId));
-
-        if (songFeedbacks.length === 0) {
-            return { success: true, data: "אין עדיין פידבקים לשיר זה." };
-        }
-
-        const summary = await summarizeFeedbacks(songFeedbacks);
-        return { success: true, data: summary };
-    } catch {
-        return { success: false, error: "Failed to generate AI feedback" };
     }
 }
 
